@@ -1,0 +1,49 @@
+{
+  "id": "OaklineRequestJournal",
+  "name": "Oakline | Request journal",
+  "nodes": [
+    {
+      "name": "Open request journal",
+      "id": "532529bf-82df-4522-80e8-9537d1306eeb",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        -230
+      ]
+    },
+    {
+      "name": "Latest requests",
+      "id": "ad247ff1-8302-452b-b7fb-72b984ddb89b",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT request_id, state, step, contact_id, deal_id, manager_email, client_email, mail_issue, mail_dirty AS crm_status_sync_pending, last_error, updated_at, payload FROM requests ORDER BY updated_at DESC LIMIT 100",
+        "options": {}
+      },
+      "position": [
+        260,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Open request journal": {
+      "main": [
+        [
+          {
+            "node": "Latest requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

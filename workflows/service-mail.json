@@ -1,0 +1,471 @@
+{
+  "id": "OaklineServiceMail",
+  "name": "Oakline | Service emails",
+  "nodes": [
+    {
+      "name": "Linked repair request",
+      "id": "a925f37f-bfdf-4b21-9490-ba4cebd5987d",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Claim mail delivery",
+      "id": "58bddb64-8280-45c7-b72b-1a27085376c2",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT oak_mail($1::jsonb) AS job",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify({cmd:'claim',worker:String($execution.id),manual:$('Linked repair request').first().json.operatorResume===true,key:$json.journal?.request_id})] }}"
+        }
+      },
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "name": "Queue claimed?",
+      "id": "b1d6a6f2-3afa-491f-aae7-44a4c18156bf",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "typeValidation": "strict",
+            "caseSensitive": true
+          },
+          "conditions": [
+            {
+              "id": "7144f159-421c-4a71-8da0-b8663f55f9b0",
+              "leftValue": "={{ $json.job.route==='claimed' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        450,
+        0
+      ]
+    },
+    {
+      "name": "Reserve next recipient",
+      "id": "be9c51b3-6d04-4679-947d-aa681c5eeeee",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT oak_mail($1::jsonb) AS job",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify({cmd:'reserve',worker:String($execution.id),manual:$('Linked repair request').first().json.operatorResume===true,key:$json.job.request_id})] }}"
+        }
+      },
+      "position": [
+        680,
+        0
+      ]
+    },
+    {
+      "name": "Send this message?",
+      "id": "1126d0b0-e4fc-43fc-a34c-594271057d95",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "typeValidation": "strict",
+            "caseSensitive": true
+          },
+          "conditions": [
+            {
+              "id": "fd7db899-4f47-44a8-9875-4fadf3a849d7",
+              "leftValue": "={{ $json.job.route==='send' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        900,
+        0
+      ]
+    },
+    {
+      "name": "Prepare service email",
+      "id": "383b60f9-87de-49d9-b233-025ffeb611f2",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const job=$json.job; const rendered=(()=>{\n\nconst HUBSPOT_PORTAL_ID = 'YOUR_PORTAL_ID';\nconst HUBSPOT_RECORD = '0-3';\n\nconst SERVICES = {\n  'Deck & porch repair': { label: 'deck repair', manager: 'New deck repair request', client: 'Oakline received your deck repair request' },\n  'Plumbing repair': { label: 'plumbing repair', manager: 'New plumbing repair request', client: 'Oakline received your plumbing repair request' },\n  'Door & trim repair': { label: 'door and trim repair', manager: 'New door and trim repair request', client: 'Oakline received your door and trim repair request' },\n};\n\nconst esc = (value) => String(value ?? '')\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;')\n  .replace(/\"/g, '&quot;')\n  .replace(/'/g, '&#39;');\n\nconst escMultiline = (value) => esc(String(value ?? '').replace(/\\r\\n?/g, '\\n')).replace(/\\n/g, '<br>');\n\nconst oneLine = (value) => String(value ?? '').replace(/[\\r\\n\\t\\u2028\\u2029]+/g, ' ').replace(/\\s{2,}/g, ' ').trim();\n\nconst asText = (value) => (value === null || value === undefined ? '' : String(value));\n\nfunction firstName(fullName) {\n  const clean = oneLine(fullName);\n  return clean ? clean.split(' ')[0] : 'there';\n}\n\nfunction safeHttpUrl(url) {\n  return /^https:\\/\\/app\\.hubspot\\.com\\//i.test(url) ? url : null;\n}\n\nfunction dealUrl(dealId) {\n  const id = oneLine(dealId);\n  return /^\\d+$/.test(id)\n    ? safeHttpUrl(`https://app.hubspot.com/contacts/${HUBSPOT_PORTAL_ID}/record/${HUBSPOT_RECORD}/${id}`)\n    : null;\n}\n\nfunction telHref(phone) {\n  const digits = oneLine(phone).replace(/[^0-9+]/g, '');\n  return digits.replace(/\\D/g, '').length >= 7 ? `tel:${digits}` : null;\n}\n\nfunction row(label, valueHtml) {\n  return [\n    '<tr><td style=\"padding:6px 10px 6px 0;vertical-align:top;font-size:12px;letter-spacing:.04em;',\n    'text-transform:uppercase;color:#7b8794;white-space:nowrap;\">',\n    label,\n    '</td><td style=\"padding:6px 0;vertical-align:top;color:#1f2933;word-break:break-word;\">',\n    valueHtml,\n    '</td></tr>',\n  ].join('');\n}\n\nfunction container(width, inner) {\n  return [\n    '<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">',\n    '<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head>',\n    '<body style=\"margin:0;padding:12px;background:#f4f5f7;',\n    \"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;\",\n    'font-size:16px;line-height:1.5;color:#1f2933;\">',\n    `<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:${width}px;`,\n    'margin:0 auto;background:#ffffff;border:1px solid #e3e6ea;border-radius:10px;\">',\n    `<tr><td style=\"padding:16px;\">${inner}</td></tr></table>`,\n    '</body></html>',\n  ].join('');\n}\n\nconst link = (href, text) => `<a href=\"${esc(href)}\" style=\"color:#0b69a3;\">${esc(text)}</a>`;\n\nfunction renderEmails(job) {\n  const p = (job && job.payload) || {};\n\n  const fullName = asText(p.full_name).trim();\n  const email = asText(p.email).trim();\n  const phone = asText(p.phone).trim();\n  const serviceType = asText(p.service_type).trim();\n  const description = asText(p.project_description).trim();\n  const budget = asText(p.estimated_budget).trim();\n  const requestId = oneLine(job && job.request_id);\n  const dealId = oneLine(job && job.deal_id);\n\n  const service = SERVICES[serviceType];\n  if (!service) throw new Error(`Unknown service_type: ${JSON.stringify(serviceType)}`);\n\n  const displayName = oneLine(fullName) || oneLine(email) || 'unknown sender';\n  const managerSubject = oneLine(`${service.manager} — ${displayName}`);\n  const clientSubject = oneLine(service.client);\n\n  const dealHref = dealUrl(dealId);\n  const phoneHref = telHref(phone);\n  const emailHref = email ? `mailto:${email}` : null;\n\n  const managerInner = [\n    '<h1 style=\"margin:0 0 4px;font-size:20px;line-height:1.3;color:#102a43;\">New request</h1>',\n    `<p style=\"margin:0 0 12px;color:#52606d;\">${esc(oneLine(fullName) || 'Unknown name')} · ${esc(serviceType)}</p>`,\n    '<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">',\n    row('Phone', phone ? (phoneHref ? link(phoneHref, phone) : esc(phone)) : 'not provided'),\n    row('Email', email ? (emailHref ? link(emailHref, email) : esc(email)) : 'not provided'),\n    row('Service', esc(serviceType)),\n    row('Budget', esc(budget || 'not provided')),\n    row('Request ID', `<span style=\"font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;\">${esc(requestId || 'not provided')}</span>`),\n    '</table>',\n    '<h2 style=\"margin:16px 0 6px;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:#7b8794;\">Original request</h2>',\n    '<div style=\"padding:10px 12px;border-left:3px solid #e3e6ea;background:#fafbfc;color:#1f2933;word-break:break-word;\">',\n    description ? escMultiline(description) : '<em>not provided</em>',\n    '</div>',\n    '<p style=\"margin:16px 0 0;\">',\n    dealHref\n      ? `<a href=\"${esc(dealHref)}\" style=\"display:inline-block;padding:12px 16px;background:#0b69a3;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:600;\">Open deal in HubSpot</a>`\n      : '<span style=\"color:#7b8794;\">Deal link is not available for this run.</span>',\n    '</p>',\n  ].join('');\n\n  const clientInner = [\n    `<h1 style=\"margin:0 0 8px;font-size:20px;line-height:1.3;color:#102a43;\">Thanks, ${esc(firstName(fullName))}</h1>`,\n    `<p style=\"margin:0 0 10px;color:#334e68;\">We received your ${esc(service.label)} request.</p>`,\n    '<p style=\"margin:0 0 12px;color:#334e68;\">Our office will call you to talk through the details. Nothing else is needed from you right now.</p>',\n    '<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">',\n    row('Request ID', `<span style=\"font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;\">${esc(requestId || 'not provided')}</span>`),\n    '</table>',\n    '<p style=\"margin:16px 0 0;font-size:12px;color:#7b8794;\">Oakline · This is an automatic confirmation.</p>',\n  ].join('');\n\n  return {\n    managerSubject,\n    clientSubject,\n    managerHtml: container(600, managerInner),\n    clientHtml: container(560, clientInner),\n  };\n}\n\nreturn $input.all().map((item) => ({ json: renderEmails(item.json.job) }));\n\n})(); return rendered.map(i=>({json:{...i.json,job}}));"
+      },
+      "position": [
+        1120,
+        0
+      ]
+    },
+    {
+      "name": "Send via Mailpit",
+      "id": "e23f3831-2446-4a67-9b48-1a07c798807d",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "parameters": {
+        "fromEmail": "Oakline Home Services <service@oakline.example>",
+        "toEmail": "={{ $json.job.recipient==='manager'?'office@oakline.example':$json.job.payload.email }}",
+        "subject": "={{ $json.job.recipient==='manager'?$json.managerSubject:$json.clientSubject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.job.recipient==='manager'?$json.managerHtml:$json.clientHtml }}",
+        "options": {
+          "replyTo": "office@oakline.example",
+          "appendAttribution": false
+        }
+      },
+      "position": [
+        1390,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Read SMTP outcome",
+      "id": "fa4e0948-eafa-460d-9567-c05af763337f",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const job=$('Prepare service email').item.json.job;\nconst info=$json;\nconst target=job.recipient==='manager'?'office@oakline.example':job.payload.email;\nconst detail=String(info.error?.message ?? info.error ?? info.response ?? 'No SMTP acknowledgement');\nconst accepted=Array.isArray(info.accepted) && info.accepted.some(x=>String(x).toLowerCase()===target.toLowerCase()) && /^2\\d\\d\\b/.test(info.response??'');\nconst refused=/\\b[45]\\d{2}[ -]/.test(detail) && /recipient|envelope|mail from|sender|data command|message failed|authentication/i.test(detail);\nreturn [{json:{key:job.request_id,recipient:job.recipient,status:accepted?'SMTP accepted':refused?'Rejected':'Unknown',detail:accepted?String(info.messageId):detail}}];"
+      },
+      "position": [
+        1620,
+        0
+      ]
+    },
+    {
+      "name": "Save SMTP result",
+      "id": "0efaa43a-5c5c-4702-b198-099430e40cef",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT oak_mail($1::jsonb) AS job",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify({cmd:'result',worker:String($execution.id),manual:$('Linked repair request').first().json.operatorResume===true,key:$json.key,recipient:$json.recipient,status:$json.status,detail:$json.detail})] }}"
+        }
+      },
+      "position": [
+        1840,
+        0
+      ]
+    },
+    {
+      "name": "Update deal statuses?",
+      "id": "262759ab-3616-467c-88ad-1317cf8fd25a",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "typeValidation": "strict",
+            "caseSensitive": true
+          },
+          "conditions": [
+            {
+              "id": "3f98d128-b684-4377-a310-89012255f97a",
+              "leftValue": "={{ $json.job.route==='sync' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        2060,
+        130
+      ]
+    },
+    {
+      "name": "Update HubSpot mail statuses",
+      "id": "34fc034d-b9b1-4458-9164-c481c7ac93b4",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ 'https://api.hubapi.com/crm/v3/objects/deals/'+$json.job.deal_id }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {properties:{oakline_manager_email_status:$json.job.manager,oakline_client_email_status:$json.job.client} } }}"
+      },
+      "position": [
+        2280,
+        130
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "name": "Confirm CRM update",
+      "id": "ffe050e2-7222-41e9-8bd6-30606ace57b2",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT oak_mail($1::jsonb) AS job",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify({cmd:'mirrored',worker:String($execution.id),manual:$('Linked repair request').first().json.operatorResume===true,key:$('Update deal statuses?').item.json.job.request_id})] }}"
+        }
+      },
+      "position": [
+        2500,
+        100
+      ]
+    },
+    {
+      "name": "Keep CRM update pending",
+      "id": "e90b1fd3-7199-48db-b2d9-86fdc7e8f493",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT oak_mail($1::jsonb) AS job",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify({cmd:'mirror_failed',worker:String($execution.id),manual:$('Linked repair request').first().json.operatorResume===true,key:$('Update deal statuses?').item.json.job.request_id})] }}"
+        }
+      },
+      "position": [
+        2500,
+        300
+      ]
+    },
+    {
+      "name": "Client confirmation pending?",
+      "id": "8b211e09-e788-488a-bb92-bfb491a48ee4",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "typeValidation": "strict",
+            "caseSensitive": true
+          },
+          "conditions": [
+            {
+              "id": "832b44ef-86f0-4931-85df-2390be09d85a",
+              "leftValue": "={{ $json.job.route==='next' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        2720,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "Linked repair request": {
+      "main": [
+        [
+          {
+            "node": "Claim mail delivery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim mail delivery": {
+      "main": [
+        [
+          {
+            "node": "Queue claimed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Queue claimed?": {
+      "main": [
+        [
+          {
+            "node": "Reserve next recipient",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reserve next recipient": {
+      "main": [
+        [
+          {
+            "node": "Send this message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send this message?": {
+      "main": [
+        [
+          {
+            "node": "Prepare service email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update deal statuses?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare service email": {
+      "main": [
+        [
+          {
+            "node": "Send via Mailpit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send via Mailpit": {
+      "main": [
+        [
+          {
+            "node": "Read SMTP outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read SMTP outcome": {
+      "main": [
+        [
+          {
+            "node": "Save SMTP result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save SMTP result": {
+      "main": [
+        [
+          {
+            "node": "Update deal statuses?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update deal statuses?": {
+      "main": [
+        [
+          {
+            "node": "Update HubSpot mail statuses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update HubSpot mail statuses": {
+      "main": [
+        [
+          {
+            "node": "Confirm CRM update",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Keep CRM update pending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm CRM update": {
+      "main": [
+        [
+          {
+            "node": "Client confirmation pending?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Client confirmation pending?": {
+      "main": [
+        [
+          {
+            "node": "Reserve next recipient",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveExecutionProgress": true
+  },
+  "active": false
+}

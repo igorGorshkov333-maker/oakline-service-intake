@@ -1,0 +1,1199 @@
+{
+  "name": "Oakline | Service request intake",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "What needs fixing?",
+        "formDescription": "Oakline Home Services · Demo form<br>Tell us what needs attention and when we can reach you.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Full name",
+              "fieldType": "text",
+              "requiredField": true,
+              "fieldName": "full_name"
+            },
+            {
+              "fieldLabel": "Email",
+              "fieldType": "email",
+              "requiredField": true,
+              "fieldName": "email"
+            },
+            {
+              "fieldLabel": "Phone number",
+              "fieldType": "text",
+              "requiredField": true,
+              "fieldName": "phone",
+              "placeholder": "e.g. (312) 555-0147"
+            },
+            {
+              "fieldLabel": "Service type",
+              "fieldType": "dropdown",
+              "requiredField": true,
+              "fieldName": "service_type",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Deck & porch repair"
+                  },
+                  {
+                    "option": "Plumbing repair"
+                  },
+                  {
+                    "option": "Door & trim repair"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Project description",
+              "fieldType": "textarea",
+              "requiredField": true,
+              "fieldName": "project_description"
+            },
+            {
+              "fieldLabel": "Estimated budget",
+              "fieldType": "dropdown",
+              "requiredField": true,
+              "fieldName": "estimated_budget",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Under $500"
+                  },
+                  {
+                    "option": "$500–$1,000"
+                  },
+                  {
+                    "option": "$1,000–$2,500"
+                  },
+                  {
+                    "option": "$2,500–$5,000"
+                  },
+                  {
+                    "option": "Over $5,000"
+                  },
+                  {
+                    "option": "Not sure yet"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldName": "request_id",
+              "fieldType": "hiddenField",
+              "fieldValue": "={{ $now.toMillis() + \"-\" + Math.floor(Math.random() * 1000000000) + \"-\" + Math.floor(Math.random() * 1000000000) }}",
+              "defaultValue": "={{ $now.toMillis() + \"-\" + Math.floor(Math.random() * 1000000000) + \"-\" + Math.floor(Math.random() * 1000000000) }}"
+            }
+          ]
+        },
+        "options": {
+          "appendAttribution": false,
+          "buttonLabel": "Send repair request",
+          "path": "oakline-repair-request"
+        },
+        "responseMode": "lastNode"
+      },
+      "id": "e4a1b2c3-0000-4000-8000-000000000001",
+      "name": "Form Trigger",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "oakline-repair-request"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Валидация и нормализация. Никакой сети, CRM и почты.\nconst SERVICES = ['Deck & porch repair', 'Plumbing repair', 'Door & trim repair'];\nconst BUDGETS = ['Under $500', '$500–$1,000', '$1,000–$2,500', '$2,500–$5,000', 'Over $5,000', 'Not sure yet'];\nconst LABELS = { full_name: 'Full name', email: 'Email', phone: 'Phone number', service_type: 'Service type', project_description: 'Project description', estimated_budget: 'Estimated budget' };\nconst asText = (v) => (v === null || v === undefined ? '' : String(v));\n\n\nconst item = $input.first().json;\nconst body = item.body && typeof item.body === 'object' ? item.body : item;\nconst src = {};\nfor (const k of Object.keys(LABELS)) src[k] = asText(body[k]);\n\nconst errors = [];\nif (!src.full_name.trim()) errors.push('Full name is required.');\nconst email = src.email.trim().toLowerCase();\nif (!email) errors.push('Email is required.');\nelse if (/[<>,;:\\x22\\x5c\\[\\]\\s]/.test(email) || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)) errors.push('Email: enter an address like name@example.com.');\nlet phone = '';\nif (!src.phone.trim()) errors.push('Phone number is required.');\nelse {\n  const digits = src.phone.replace(/\\D/g, '');\n  const local = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;\n  if (!/^\\+?[\\d\\s().-]+$/.test(src.phone.trim()) || local.length !== 10 || /^[01]/.test(local) || /^[01]/.test(local.slice(3))) {\n    errors.push('Phone number: enter a US number with 10 digits, for example (312) 555-0147. A leading +1 is allowed; spaces, dashes and parentheses are fine.');\n  } else phone = '+1' + local;\n}\nif (!src.service_type.trim()) errors.push('Service type is required.');\nelse if (!SERVICES.includes(src.service_type.trim())) errors.push('Service type: choose one of ' + SERVICES.join(', ') + '.');\nif (!src.project_description.trim()) errors.push('Project description is required.');\nif (!src.estimated_budget.trim()) errors.push('Estimated budget is required.');\nelse if (!BUDGETS.includes(src.estimated_budget.trim())) errors.push('Estimated budget: choose one of ' + BUDGETS.join(', ') + '.');\n\nif (!/^\\d{10,16}-\\d{1,9}-\\d{1,9}$/.test(asText(body.request_id))) errors.push('Open a fresh form and try again.');\nconst ok = errors.length === 0;\nconst formSubmittedText = ok\n  ? 'Request checked. This was a demo validation: nothing was saved to CRM and no email was sent.'\n  : 'Almost there. Please fix the following, then submit again: ' + errors.map((e, i) => (i + 1) + ') ' + e).join(' ');\n\nreturn [{ json: {\n  ok,\n  request_id: asText(body.request_id),\n  full_name: src.full_name.trim().replace(/\\s+/g, ' '),\n  email,\n  phone,\n  service_type: src.service_type.trim(),\n  project_description: src.project_description,\n  estimated_budget: src.estimated_budget.trim(),\n  errors,\n  formSubmittedText\n} }];"
+      },
+      "id": "e4a1b2c3-0000-4000-8000-000000000002",
+      "name": "Validate & normalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "name": "Valid details?",
+      "id": "f356ad31-4686-4e9e-a8b0-57122b689459",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "typeValidation": "strict",
+            "caseSensitive": true
+          },
+          "conditions": [
+            {
+              "id": "a7539117-bfaa-4961-abb2-ce0008026259",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        450,
+        0
+      ]
+    },
+    {
+      "name": "Recover oldest unfinished request",
+      "id": "532529bf-82df-4522-80e8-9537d1306eeb",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        -230
+      ]
+    },
+    {
+      "name": "Find saved request",
+      "id": "ad247ff1-8302-452b-b7fb-72b984ddb89b",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT payload || jsonb_build_object('request_id',request_id) AS input FROM requests WHERE state='retry' OR (state='working' AND lease_until<=now()) ORDER BY updated_at LIMIT 1",
+        "options": {}
+      },
+      "position": [
+        240,
+        -230
+      ]
+    },
+    {
+      "name": "Register or resume",
+      "id": "c77b60d5-e3fe-49ed-a816-5c7f8337191a",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT claim_request($1::jsonb,$2::text) AS job",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json.input ?? Object.fromEntries(['request_id','full_name','email','phone','service_type','project_description','estimated_budget'].map(k=>[k,$json[k]]))),String($execution.id)] }}"
+        }
+      },
+      "position": [
+        690,
+        0
+      ]
+    },
+    {
+      "name": "Work claimed?",
+      "id": "4bbefe88-dac3-45c7-8333-5d5201afbff3",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "typeValidation": "strict",
+            "caseSensitive": true
+          },
+          "conditions": [
+            {
+              "id": "1078388b-8572-4f9c-a8a2-2a8d88573673",
+              "leftValue": "={{ $json.job.route==='process' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        900,
+        0
+      ]
+    },
+    {
+      "name": "Find contact",
+      "id": "64623510-d2bc-4ab6-a89e-901545428e75",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.hubapi.com/crm/v3/objects/contacts/'+encodeURIComponent($(\"Register or resume\").first().json.job.payload.email)+'?idProperty=email' }}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth"
+      },
+      "position": [
+        1120,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "name": "Check contact lookup",
+      "id": "3a962a86-e9b9-4608-b2fa-e1fec625a33d",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "if ($json.statusCode===404) return [{json:{found:false}}]; if ($json.statusCode!==200 || !$json.body?.id) throw Error('Lookup HTTP '+$json.statusCode); return [{json:{found:true,id:$json.body.id}}];"
+      },
+      "position": [
+        1340,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "name": "Existing contact?",
+      "id": "aa993a30-8ec7-494b-9c42-0f58f4b7973c",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "typeValidation": "strict",
+            "caseSensitive": true
+          },
+          "conditions": [
+            {
+              "id": "4fd466e0-92ca-4a6e-b749-a35e0aca4df9",
+              "leftValue": "={{ $json.found }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        1560,
+        0
+      ]
+    },
+    {
+      "name": "Create contact by email",
+      "id": "025a8fbc-1fb4-4020-8fa0-3605a7b729aa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/contacts/batch/upsert",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {inputs:[{idProperty:'email',id:$(\"Register or resume\").first().json.job.payload.email,properties:{email:$(\"Register or resume\").first().json.job.payload.email,firstname:$(\"Register or resume\").first().json.job.payload.full_name.split(' ')[0],lastname:$(\"Register or resume\").first().json.job.payload.full_name.split(' ').slice(1).join(' '),phone:$(\"Register or resume\").first().json.job.payload.phone} }]} }}"
+      },
+      "position": [
+        1780,
+        120
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "name": "Read new contact ID",
+      "id": "771d8b11-b1e2-4ef3-94b5-c588378b53ea",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "if ($json.status!=='COMPLETE'||$json.numErrors||$json.results?.length!==1||!$json.results[0].id) throw Error('Incomplete HubSpot upsert'); return [{json:{id:$json.results[0].id}}];"
+      },
+      "position": [
+        1990,
+        120
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "name": "Save contact ID",
+      "id": "4652f228-a90c-4fb3-9e96-27ec3054430d",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH a AS (SELECT $1::jsonb v) SELECT checkpoint(v->>'k',v->>'w',v->>'s',v->>'c',v->>'d',v->>'e') AS journal FROM a",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify({k:$(\"Register or resume\").first().json.job.request_id,w:String($execution.id),s:'contact verified',c:$json.id,d:null,e:null})] }}"
+        }
+      },
+      "position": [
+        2210,
+        0
+      ]
+    },
+    {
+      "name": "Continue to deal?",
+      "id": "f4366d1b-f3dc-4025-a2b9-24b1ca445bf6",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "typeValidation": "strict",
+            "caseSensitive": true
+          },
+          "conditions": [
+            {
+              "id": "9da38340-6c57-43ce-bd0b-7c50a495d9c6",
+              "leftValue": "={{ $json.journal.owned && $json.journal.state==='working' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        2430,
+        0
+      ]
+    },
+    {
+      "name": "Find deal by request number",
+      "id": "5ada8daa-b107-42f7-8ae0-f005d4846d4f",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.hubapi.com/crm/v3/objects/deals/'+encodeURIComponent($(\"Register or resume\").first().json.job.request_id)+'?idProperty=oakline_request_id&properties=oakline_request_id' }}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth"
+      },
+      "position": [
+        2650,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "name": "Check deal lookup",
+      "id": "4521208c-e8f9-49e1-aa3c-6d8bf320ce2b",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "if ($json.statusCode===404) return [{json:{found:false}}]; if ($json.statusCode!==200 || !$json.body?.id) throw Error('Lookup HTTP '+$json.statusCode); return [{json:{found:true,id:$json.body.id}}];"
+      },
+      "position": [
+        2870,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "name": "Existing deal?",
+      "id": "a0ff7c67-d794-4f2e-997f-f81195fe464b",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "typeValidation": "strict",
+            "caseSensitive": true
+          },
+          "conditions": [
+            {
+              "id": "5ee89e6d-ddbf-458f-b16c-7f6ee715b18d",
+              "leftValue": "={{ $json.found }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        3090,
+        0
+      ]
+    },
+    {
+      "name": "Create deal by request number",
+      "id": "038cbde6-b418-4001-abc7-4e5be5a16baa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/deals/batch/upsert",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ (p=>({inputs:[{idProperty:'oakline_request_id',id:$(\"Register or resume\").first().json.job.request_id,properties:{dealname:p.service_type+' — '+p.full_name,pipeline:'YOUR_PIPELINE_ID',dealstage:'YOUR_STAGE_ID',description:p.project_description,oakline_phone:p.phone,oakline_budget:p.estimated_budget,oakline_service:p.service_type,oakline_manager_email_status:'Not sent',oakline_client_email_status:'Not sent'} }]}))($(\"Register or resume\").first().json.job.payload) }}"
+      },
+      "position": [
+        3310,
+        140
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "name": "Read new deal ID",
+      "id": "4fae4656-4dac-44f9-8de0-a457d7689e6d",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "if ($json.status!=='COMPLETE'||$json.numErrors||$json.results?.length!==1||!$json.results[0].id) throw Error('Incomplete HubSpot upsert'); return [{json:{id:$json.results[0].id}}];"
+      },
+      "position": [
+        3530,
+        140
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "name": "Save deal ID",
+      "id": "94987a9e-e45b-4e13-8b84-4077c8cf7a45",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH a AS (SELECT $1::jsonb v) SELECT checkpoint(v->>'k',v->>'w',v->>'s',v->>'c',v->>'d',v->>'e') AS journal FROM a",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify({k:$(\"Register or resume\").first().json.job.request_id,w:String($execution.id),s:'deal verified',c:null,d:$json.id,e:null})] }}"
+        }
+      },
+      "position": [
+        3750,
+        0
+      ]
+    },
+    {
+      "name": "Continue to association?",
+      "id": "30f19185-5e18-4d72-8ed7-98afb3ffae44",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "typeValidation": "strict",
+            "caseSensitive": true
+          },
+          "conditions": [
+            {
+              "id": "5130dd6c-4bd6-4350-a320-747a0cd845a2",
+              "leftValue": "={{ $json.journal.owned && $json.journal.state==='working' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        3970,
+        0
+      ]
+    },
+    {
+      "name": "Link contact to deal",
+      "id": "7e29121d-0fdc-4e15-946c-05fb9f48f4d4",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ 'https://api.hubapi.com/crm/v4/objects/deals/'+$(\"Save deal ID\").first().json.journal.deal_id+'/associations/default/contacts/'+$(\"Save contact ID\").first().json.journal.contact_id }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth"
+      },
+      "position": [
+        4190,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "name": "Read associated deal",
+      "id": "d1da81f8-ad63-4d6f-9239-8a97b8d6ae4a",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.hubapi.com/crm/v3/objects/deals/'+$(\"Save deal ID\").first().json.journal.deal_id+'?associations=contacts&properties=oakline_request_id' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth"
+      },
+      "position": [
+        4410,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "name": "Verify CRM association",
+      "id": "cc670eea-61ba-438b-917a-43c18675807b",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "if ($json.id!==$(\"Save deal ID\").first().json.journal.deal_id || $json.properties?.oakline_request_id!==$(\"Register or resume\").first().json.job.request_id || !$json.associations?.contacts?.results?.some(r=>r.id===$(\"Save contact ID\").first().json.journal.contact_id)) throw Error('Deal or contact association could not be verified'); return $input.all();"
+      },
+      "position": [
+        4630,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "name": "Confirm linked deal",
+      "id": "8ced5c25-7868-4937-9fea-6d22be18003d",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH a AS (SELECT $1::jsonb v) SELECT checkpoint(v->>'k',v->>'w',v->>'s',v->>'c',v->>'d',v->>'e') AS journal FROM a",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify({k:$(\"Register or resume\").first().json.job.request_id,w:String($execution.id),s:'association verified',c:null,d:null,e:null})] }}"
+        }
+      },
+      "position": [
+        4850,
+        0
+      ]
+    },
+    {
+      "name": "Record unfinished request",
+      "id": "726e4da9-915f-4b1c-877d-332371aa91f1",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH a AS (SELECT $1::jsonb v) SELECT checkpoint(v->>'k',v->>'w',v->>'s',v->>'c',v->>'d',v->>'e') AS journal FROM a",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify({k:$(\"Register or resume\").first().json.job.request_id,w:String($execution.id),s:'CRM response unconfirmed',c:null,d:null,e:String($json.error?.message ?? $json.message ?? $json.error ?? 'CRM call failed').slice(0,350)})] }}"
+        }
+      },
+      "position": [
+        3550,
+        650
+      ]
+    },
+    {
+      "name": "Submitted from form?",
+      "id": "584504b1-4954-45ae-9bde-84ad6b9beffc",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "typeValidation": "strict",
+            "caseSensitive": true
+          },
+          "conditions": [
+            {
+              "id": "093857db-60f4-40b8-af62-c14c2d0150ce",
+              "leftValue": "={{ $('Form Trigger').isExecuted }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        5080,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "={{ $json.ok===false?'Please check your request':($json.job?.route==='conflict'||$json.journal?.state==='conflict'?'Request needs review':'Request received') }}",
+        "completionMessage": "={{ $json.ok===false?$json.errors.join(' '):(($json.job?.route==='conflict'||$json.journal?.state==='conflict')?'The details differ from the original submission. Our team will review it.':'Your request has been registered. Reference: '+($(\"Register or resume\").first().json.job.request_id)) }}",
+        "options": {}
+      },
+      "id": "e4a1b2c3-0000-4000-8000-000000000003",
+      "name": "Show result",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        5300,
+        240
+      ],
+      "webhookId": "0854b7ed-a65a-42d7-ae10-71b85b375a65"
+    },
+    {
+      "name": "Deal confirmed?",
+      "id": "d3dbbd92-77eb-4d34-baf8-c00fa442fbe5",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "typeValidation": "strict",
+            "caseSensitive": true
+          },
+          "conditions": [
+            {
+              "id": "8a4d8975-c082-4529-a455-715a6451f43f",
+              "leftValue": "={{ $json.journal.owned && $json.journal.state==='confirmed' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        5040,
+        0
+      ]
+    },
+    {
+      "name": "Start service emails",
+      "id": "b6626994-6777-43c2-a738-c1cbf081aafd",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "OaklineServiceMail",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "position": [
+        5260,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Form Trigger": {
+      "main": [
+        [
+          {
+            "node": "Validate & normalize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & normalize": {
+      "main": [
+        [
+          {
+            "node": "Valid details?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recover oldest unfinished request": {
+      "main": [
+        [
+          {
+            "node": "Find saved request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid details?": {
+      "main": [
+        [
+          {
+            "node": "Register or resume",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Submitted from form?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find saved request": {
+      "main": [
+        [
+          {
+            "node": "Register or resume",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Register or resume": {
+      "main": [
+        [
+          {
+            "node": "Work claimed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Work claimed?": {
+      "main": [
+        [
+          {
+            "node": "Find contact",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Submitted from form?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find contact": {
+      "main": [
+        [
+          {
+            "node": "Check contact lookup",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record unfinished request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check contact lookup": {
+      "main": [
+        [
+          {
+            "node": "Existing contact?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record unfinished request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Existing contact?": {
+      "main": [
+        [
+          {
+            "node": "Save contact ID",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create contact by email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create contact by email": {
+      "main": [
+        [
+          {
+            "node": "Read new contact ID",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record unfinished request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read new contact ID": {
+      "main": [
+        [
+          {
+            "node": "Save contact ID",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record unfinished request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save contact ID": {
+      "main": [
+        [
+          {
+            "node": "Continue to deal?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Continue to deal?": {
+      "main": [
+        [
+          {
+            "node": "Find deal by request number",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Submitted from form?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find deal by request number": {
+      "main": [
+        [
+          {
+            "node": "Check deal lookup",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record unfinished request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check deal lookup": {
+      "main": [
+        [
+          {
+            "node": "Existing deal?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record unfinished request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Existing deal?": {
+      "main": [
+        [
+          {
+            "node": "Save deal ID",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create deal by request number",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create deal by request number": {
+      "main": [
+        [
+          {
+            "node": "Read new deal ID",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record unfinished request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read new deal ID": {
+      "main": [
+        [
+          {
+            "node": "Save deal ID",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record unfinished request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save deal ID": {
+      "main": [
+        [
+          {
+            "node": "Continue to association?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Continue to association?": {
+      "main": [
+        [
+          {
+            "node": "Link contact to deal",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Submitted from form?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Link contact to deal": {
+      "main": [
+        [
+          {
+            "node": "Read associated deal",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record unfinished request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read associated deal": {
+      "main": [
+        [
+          {
+            "node": "Verify CRM association",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record unfinished request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify CRM association": {
+      "main": [
+        [
+          {
+            "node": "Confirm linked deal",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record unfinished request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm linked deal": {
+      "main": [
+        [
+          {
+            "node": "Deal confirmed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record unfinished request": {
+      "main": [
+        [
+          {
+            "node": "Submitted from form?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Submitted from form?": {
+      "main": [
+        [
+          {
+            "node": "Show result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deal confirmed?": {
+      "main": [
+        [
+          {
+            "node": "Start service emails",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Submitted from form?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start service emails": {
+      "main": [
+        [
+          {
+            "node": "Submitted from form?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveExecutionProgress": true
+  },
+  "active": false,
+  "id": "OaklinePublicIntake"
+}

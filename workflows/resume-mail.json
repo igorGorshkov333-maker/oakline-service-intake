@@ -1,0 +1,79 @@
+{
+  "id": "OaklineResumeMail",
+  "name": "Oakline | Resume outstanding email",
+  "nodes": [
+    {
+      "name": "Resume one request",
+      "id": "463e0f2b-1d7e-4a5c-9c06-6d49be235627",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Operator retry",
+      "id": "4b926235-71f1-43d7-924d-2305b3e4501c",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return [{json:{operatorResume:true}}];"
+      },
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "name": "Process outstanding email",
+      "id": "eee835c9-6990-4a35-9d11-8720d3a0f9a0",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "OaklineServiceMail",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "position": [
+        480,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Resume one request": {
+      "main": [
+        [
+          {
+            "node": "Operator retry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Operator retry": {
+      "main": [
+        [
+          {
+            "node": "Process outstanding email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

@@ -1,0 +1,36 @@
+services:
+  n8n:
+    image: n8nio/n8n:2.49.6
+    ports:
+      - "127.0.0.1:15678:5678"
+    environment:
+      WEBHOOK_URL: http://localhost:15678/
+      N8N_EDITOR_BASE_URL: http://localhost:15678/
+      N8N_DIAGNOSTICS_ENABLED: "false"
+    volumes:
+      - n8n-data:/home/node/.n8n
+      - ./workflows:/imports:ro
+    depends_on:
+      - journal
+      - mailpit
+  journal:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: intake
+      POSTGRES_DB: oakline
+      POSTGRES_PASSWORD: ${JOURNAL_PASSWORD:?Set JOURNAL_PASSWORD before starting Compose}
+    volumes:
+      - journal-data:/var/lib/postgresql/data
+      - ./sql:/docker-entrypoint-initdb.d:ro
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    ports:
+      - "127.0.0.1:18025:8025"
+    environment:
+      MP_DATABASE: /data/mailpit.db
+    volumes:
+      - mail-data:/data
+volumes:
+  n8n-data:
+  journal-data:
+  mail-data:
